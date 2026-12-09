@@ -1,0 +1,6 @@
+{
+  "name": "Lumina Play",
+  "description": "Multimedia video and audio player with real-time GPU UHD video enhancement, background playback, multi-band audio equalizer, and subtitle downloader.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

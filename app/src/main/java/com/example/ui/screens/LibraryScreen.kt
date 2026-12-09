@@ -27,11 +27,14 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -72,6 +75,7 @@ import com.example.model.MediaType
 import com.example.model.UhdEnhanceConfig
 import com.example.ui.components.formatDurationMs
 import com.example.viewmodel.LibraryFilter
+import com.example.viewmodel.MediaSyncUiState
 
 @Composable
 fun LibraryScreen(
@@ -79,9 +83,14 @@ fun LibraryScreen(
     filter: LibraryFilter,
     activeMediaId: String?,
     isPlaying: Boolean,
+    isDarkTheme: Boolean,
+    hasMediaPermission: Boolean,
+    mediaSyncState: MediaSyncUiState,
     uhdConfig: UhdEnhanceConfig,
     backgroundPlayEnabled: Boolean,
     onSelectFilter: (LibraryFilter) -> Unit,
+    onSyncDeviceMedia: () -> Unit,
+    onToggleTheme: () -> Unit,
     onImportVideoClick: () -> Unit,
     onImportAudioClick: () -> Unit,
     onAddStreamUrl: (title: String, url: String, type: MediaType) -> Unit,
@@ -186,6 +195,81 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.78f)
                     )
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = onSyncDeviceMedia,
+                        enabled = !mediaSyncState.isScanning,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("sync_device_media_button"),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (mediaSyncState.isScanning) {
+                                stringResource(R.string.media_scan_scanning)
+                            } else if (hasMediaPermission) {
+                                stringResource(R.string.media_scan_refresh)
+                            } else {
+                                stringResource(R.string.media_scan_allow)
+                            }
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .testTag("toggle_theme_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = stringResource(
+                                if (isDarkTheme) R.string.theme_switch_to_light else R.string.theme_switch_to_dark
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                val scanMessage = when {
+                    mediaSyncState.isScanning -> stringResource(R.string.media_scan_scanning_detail)
+                    mediaSyncState.errorMessage != null -> mediaSyncState.errorMessage
+                    !hasMediaPermission -> stringResource(R.string.media_scan_permission_hint)
+                    mediaSyncState.syncedCount != null ->
+                        stringResource(R.string.media_scan_complete, mediaSyncState.syncedCount)
+                    else -> null
+                }
+                if (scanMessage != null) {
+                    Text(
+                        text = scanMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (mediaSyncState.errorMessage != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                if (mediaSyncState.isScanning) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
         }

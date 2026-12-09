@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.MediaPreferencesRepository
+import com.example.data.MediaStoreRepository
 import com.example.data.SubtitleDownloadRepository
 import com.example.media.MediaToolsEngine
 import com.example.model.AudioExportBitrate
@@ -30,6 +31,7 @@ import com.example.playback.PlayerUiSnapshot
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,9 +56,16 @@ data class SubtitleDownloaderUiState(
     val statusMessage: String? = null
 )
 
+data class MediaSyncUiState(
+    val isScanning: Boolean = false,
+    val syncedCount: Int? = null,
+    val errorMessage: String? = null
+)
+
 class LuminaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = MediaPreferencesRepository(application)
+    private val mediaStoreRepository = MediaStoreRepository(application)
     private val subtitleRepo = SubtitleDownloadRepository(application)
     val playbackManager = PlaybackControllerManager(application)
     private val mediaToolsEngine = MediaToolsEngine(application) { exportedItem ->
@@ -81,6 +90,9 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
     val backgroundPlayEnabled: StateFlow<Boolean> = prefs.backgroundPlayFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val isDarkTheme: StateFlow<Boolean> = prefs.darkThemeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     val openSubtitlesApiKey: StateFlow<String> = prefs.openSubtitlesApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
@@ -94,8 +106,8 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
     private val _subtitleUiState = MutableStateFlow(SubtitleDownloaderUiState())
     val subtitleUiState: StateFlow<SubtitleDownloaderUiState> = _subtitleUiState.asStateFlow()
 
-    private val _isDarkTheme = MutableStateFlow(true)
-    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+    private val _mediaSyncUiState = MutableStateFlow(MediaSyncUiState())
+    val mediaSyncUiState: StateFlow<MediaSyncUiState> = _mediaSyncUiState.asStateFlow()
 
     init {
         playbackManager.connect()
@@ -122,7 +134,28 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleAppTheme() {
-        _isDarkTheme.value = !_isDarkTheme.value
+        viewModelScope.launch {
+            prefs.setDarkTheme(!isDarkTheme.value)
+        }
+    }
+
+    fun syncDeviceMedia() {
+        if (_mediaSyncUiState.value.isScanning) return
+        _mediaSyncUiState.value = MediaSyncUiState(isScanning = true)
+        viewModelScope.launch {
+            try {
+                val scanResult = withContext(Dispatchers.IO) {
+                    mediaStoreRepository.scanDeviceMedia()
+                }
+                prefs.syncDeviceMedia(scanResult.items, scanResult.scannedMediaTypes)
+                _mediaSyncUiState.value = MediaSyncUiState(syncedCount = scanResult.items.size)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _mediaSyncUiState.value = MediaSyncUiState(
+                    errorMessage = error.message ?: "Unable to scan device media."
+                )
+            }
+        }
     }
 
     fun importLocalMedia(uri: Uri, mediaType: MediaType, autoPlay: Boolean = true) {

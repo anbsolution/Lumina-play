@@ -34,6 +34,8 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +48,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -54,6 +59,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.data.MediaStoreRepository
 import com.example.model.MediaType
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.screens.EqualizerScreen
@@ -96,6 +102,7 @@ fun LuminaApp(
     onEnterPip: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
@@ -113,8 +120,35 @@ fun LuminaApp(
     val studioJobState by viewModel.studioJobState.collectAsStateWithLifecycle()
     val backgroundPlayEnabled by viewModel.backgroundPlayEnabled.collectAsStateWithLifecycle()
     val openSubtitlesApiKey by viewModel.openSubtitlesApiKey.collectAsStateWithLifecycle()
+    val isDarkTheme by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+    val mediaSyncUiState by viewModel.mediaSyncUiState.collectAsStateWithLifecycle()
 
     var requestedNotificationOnce by remember { mutableStateOf(false) }
+    var hasMediaPermission by remember {
+        mutableStateOf(MediaStoreRepository.hasAnyMediaPermission(context))
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+        onResult = {
+            hasMediaPermission = MediaStoreRepository.hasAnyMediaPermission(context)
+        }
+    )
+
+    LaunchedEffect(hasMediaPermission) {
+        if (hasMediaPermission) viewModel.syncDeviceMedia()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasMediaPermission = MediaStoreRepository.hasAnyMediaPermission(context)
+                if (hasMediaPermission) viewModel.syncDeviceMedia()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -337,9 +371,20 @@ fun LuminaApp(
                                 filter = filter,
                                 activeMediaId = playerState.currentMediaId,
                                 isPlaying = playerState.isPlaying,
+                                isDarkTheme = isDarkTheme,
+                                hasMediaPermission = hasMediaPermission,
+                                mediaSyncState = mediaSyncUiState,
                                 uhdConfig = uhdConfig,
                                 backgroundPlayEnabled = backgroundPlayEnabled,
                                 onSelectFilter = viewModel::setLibraryFilter,
+                                onSyncDeviceMedia = {
+                                    if (hasMediaPermission) {
+                                        viewModel.syncDeviceMedia()
+                                    } else {
+                                        mediaPermissionLauncher.launch(MediaStoreRepository.requestedReadPermissions())
+                                    }
+                                },
+                                onToggleTheme = viewModel::toggleAppTheme,
                                 onImportVideoClick = {
                                     videoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)

@@ -27,6 +27,14 @@
     <string name="filter_audio">Audio</string>
     <string name="empty_library_title">Your Media Deck is Ready</string>
     <string name="empty_library_body">Import local videos or music tracks, paste an HLS/MP4 stream URL, or load sample media to test UHD Enhance and Equalizer.</string>
+    <string name="media_scan_refresh">Scan device</string>
+    <string name="media_scan_allow">Allow media access</string>
+    <string name="media_scan_scanning">Scanning…</string>
+    <string name="media_scan_scanning_detail">Finding videos and music on this device.</string>
+    <string name="media_scan_permission_hint">Allow access to scan videos and music. Your media stays on this device.</string>
+    <string name="media_scan_complete">Device library updated · %1$d items found</string>
+    <string name="theme_switch_to_light">Switch to light theme</string>
+    <string name="theme_switch_to_dark">Switch to dark theme</string>
 
     <!-- Player & Background Play -->
     <string name="uhd_enhance_title">Video UHD Enhance</string>

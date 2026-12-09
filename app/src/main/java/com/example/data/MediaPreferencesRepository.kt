@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.EqualizerConfig
 import com.example.model.MediaLibraryItem
+import com.example.model.MediaType
 import com.example.model.SubtitleFileItem
 import com.example.model.SubtitleStyleConfig
 import com.example.model.UhdEnhanceConfig
@@ -32,6 +33,7 @@ class MediaPreferencesRepository(private val context: Context) {
         val EQ_CONFIG = stringPreferencesKey("eq_config_json")
         val SUBTITLE_STYLE = stringPreferencesKey("subtitle_style_json")
         val BACKGROUND_PLAY = booleanPreferencesKey("background_play_enabled")
+        val DARK_THEME = booleanPreferencesKey("dark_theme_enabled")
         val OPENSUBTITLES_API_KEY = stringPreferencesKey("opensubtitles_api_key")
         val LAST_PLAYED_ID = stringPreferencesKey("last_played_media_id")
     }
@@ -70,6 +72,10 @@ class MediaPreferencesRepository(private val context: Context) {
         prefs[Keys.BACKGROUND_PLAY] ?: true
     }
 
+    val darkThemeFlow: Flow<Boolean> = context.luminaDataStore.data.map { prefs ->
+        prefs[Keys.DARK_THEME] ?: true
+    }
+
     val openSubtitlesApiKeyFlow: Flow<String> = context.luminaDataStore.data.map { prefs ->
         prefs[Keys.OPENSUBTITLES_API_KEY] ?: ""
     }
@@ -81,6 +87,17 @@ class MediaPreferencesRepository(private val context: Context) {
     suspend fun saveMediaLibrary(items: List<MediaLibraryItem>) {
         context.luminaDataStore.edit { prefs ->
             prefs[Keys.MEDIA_LIBRARY] = json.encodeToString(items)
+        }
+    }
+
+    suspend fun syncDeviceMedia(items: List<MediaLibraryItem>, scannedMediaTypes: Set<MediaType>) {
+        context.luminaDataStore.edit { prefs ->
+            val existing = prefs[Keys.MEDIA_LIBRARY]?.let {
+                runCatching { json.decodeFromString<List<MediaLibraryItem>>(it) }.getOrDefault(emptyList())
+            } ?: emptyList()
+            prefs[Keys.MEDIA_LIBRARY] = json.encodeToString(
+                mergeDeviceMedia(existing, items, scannedMediaTypes)
+            )
         }
     }
 
@@ -178,6 +195,12 @@ class MediaPreferencesRepository(private val context: Context) {
     suspend fun setBackgroundPlay(enabled: Boolean) {
         context.luminaDataStore.edit { prefs ->
             prefs[Keys.BACKGROUND_PLAY] = enabled
+        }
+    }
+
+    suspend fun setDarkTheme(enabled: Boolean) {
+        context.luminaDataStore.edit { prefs ->
+            prefs[Keys.DARK_THEME] = enabled
         }
     }
 

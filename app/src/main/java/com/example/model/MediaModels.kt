@@ -20,7 +20,17 @@ data class MediaLibraryItem(
     val attachedSubtitlePath: String? = null,
     val attachedSubtitleLabel: String? = null,
     val isSampleStream: Boolean = false,
-    val addedAtMs: Long = System.currentTimeMillis()
+    val addedAtMs: Long = System.currentTimeMillis(),
+    val folderName: String = "Imported",
+    val fileSizeBytes: Long = 0L
+)
+
+@Serializable
+data class MediaPlaylist(
+    val id: String,
+    val name: String,
+    val mediaIds: List<String> = emptyList(),
+    val createdAtMs: Long = System.currentTimeMillis()
 )
 
 @Serializable

@@ -54,9 +54,16 @@ class MediaStoreRepository(private val context: Context) {
         mediaType: MediaType,
         idPrefix: String
     ): List<MediaLibraryItem> {
+        val folderColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.MediaColumns.RELATIVE_PATH
+        } else {
+            MediaStore.MediaColumns.DATA
+        }
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
+            folderColumn,
+            MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_ADDED,
             if (mediaType == MediaType.VIDEO) {
                 MediaStore.Video.Media.DURATION
@@ -77,6 +84,8 @@ class MediaStoreRepository(private val context: Context) {
         return cursor.use {
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val pathColumn = cursor.getColumnIndexOrThrow(folderColumn)
+            val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
             val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
             val detailColumn = cursor.getColumnIndexOrThrow(
@@ -97,12 +106,25 @@ class MediaStoreRepository(private val context: Context) {
                             uri = ContentUris.withAppendedId(collection, id).toString(),
                             mediaType = mediaType,
                             durationMs = cursor.getLong(durationColumn),
-                            addedAtMs = cursor.getLong(dateAddedColumn) * 1_000L
+                            addedAtMs = cursor.getLong(dateAddedColumn) * 1_000L,
+                            folderName = resolveFolderName(cursor.getString(pathColumn)),
+                            fileSizeBytes = cursor.getLong(sizeColumn)
                         )
                     )
                 }
+
             }
         }
+    }
+
+    private fun resolveFolderName(path: String?): String {
+        val normalized = path?.takeIf(String::isNotBlank) ?: return "Internal storage"
+        val directory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            normalized.trimEnd('/')
+        } else {
+            normalized.substringBeforeLast('/')
+        }
+        return directory.substringAfterLast('/').ifBlank { "Internal storage" }
     }
 
     companion object {

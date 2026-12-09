@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +26,12 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.PlaylistPlay
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,6 +41,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,17 +73,30 @@ import com.example.model.MediaType
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.screens.EqualizerScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.FoldersScreen
+import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.PlayerScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.screens.SubtitlesScreen
 import com.example.viewmodel.LuminaViewModel
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 @Serializable
 data object LibraryRoute
 
 @Serializable
 data object PlayerRoute
+
+@Serializable
+data object FoldersRoute
+
+@Serializable
+data object PlaylistsRoute
+
+@Serializable
+data object SettingsRoute
 
 @Serializable
 data object StudioRoute
@@ -109,7 +131,22 @@ fun LuminaApp(
 
     val libraryItems by viewModel.mediaLibrary.collectAsStateWithLifecycle()
     val filter by viewModel.libraryFilter.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val autoPlayEnabled by viewModel.autoPlayEnabled.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val localizedContext = remember(context, appLanguage) {
+        if (appLanguage == "System default") {
+            context
+        } else {
+            val locale = Locale.forLanguageTag(if (appLanguage == "Hindi") "hi" else "en")
+            val configuration = Configuration(context.resources.configuration).apply {
+                setLocale(locale)
+            }
+            context.createConfigurationContext(configuration)
+        }
+    }
     val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+    val playbackQueue by viewModel.playbackQueue.collectAsStateWithLifecycle()
     val activeController by viewModel.playbackManager.activeController.collectAsStateWithLifecycle()
     val uhdConfig by viewModel.uhdConfig.collectAsStateWithLifecycle()
     val eqConfig by viewModel.eqConfig.collectAsStateWithLifecycle()
@@ -122,6 +159,7 @@ fun LuminaApp(
     val openSubtitlesApiKey by viewModel.openSubtitlesApiKey.collectAsStateWithLifecycle()
     val isDarkTheme by viewModel.isDarkTheme.collectAsStateWithLifecycle()
     val mediaSyncUiState by viewModel.mediaSyncUiState.collectAsStateWithLifecycle()
+    val externalOpenRequest by viewModel.externalOpenRequest.collectAsStateWithLifecycle()
 
     var requestedNotificationOnce by remember { mutableStateOf(false) }
     var hasMediaPermission by remember {
@@ -193,6 +231,7 @@ fun LuminaApp(
     ) { uri ->
         uri?.let {
             ensureNotificationPermissionForBackgroundPlay()
+            viewModel.setLibraryFilter(com.example.viewmodel.LibraryFilter.AUDIO)
             viewModel.importLocalMedia(it, MediaType.AUDIO, autoPlay = true)
             navController.navigate(PlayerRoute) {
                 launchSingleTop = true
@@ -226,32 +265,25 @@ fun LuminaApp(
                 testTag = "nav_library"
             ),
             NavDestinationItem(
-                route = PlayerRoute,
-                labelRes = R.string.nav_player,
-                selectedIcon = Icons.Rounded.PlayCircle,
-                unselectedIcon = Icons.Outlined.PlayCircle,
-                testTag = "nav_player"
+                route = FoldersRoute,
+                labelRes = R.string.nav_folders,
+                selectedIcon = Icons.Rounded.FolderOpen,
+                unselectedIcon = Icons.Outlined.FolderOpen,
+                testTag = "nav_folders"
             ),
             NavDestinationItem(
-                route = StudioRoute,
-                labelRes = R.string.nav_studio,
-                selectedIcon = Icons.Rounded.AutoFixHigh,
-                unselectedIcon = Icons.Outlined.AutoFixHigh,
-                testTag = "nav_studio"
+                route = PlaylistsRoute,
+                labelRes = R.string.nav_playlists,
+                selectedIcon = Icons.Rounded.PlaylistPlay,
+                unselectedIcon = Icons.Outlined.PlaylistPlay,
+                testTag = "nav_playlists"
             ),
             NavDestinationItem(
-                route = EqualizerRoute,
-                labelRes = R.string.nav_equalizer,
-                selectedIcon = Icons.Rounded.GraphicEq,
-                unselectedIcon = Icons.Outlined.GraphicEq,
-                testTag = "nav_equalizer"
-            ),
-            NavDestinationItem(
-                route = SubtitlesRoute,
-                labelRes = R.string.nav_subtitles,
-                selectedIcon = Icons.Rounded.Subtitles,
-                unselectedIcon = Icons.Outlined.Subtitles,
-                testTag = "nav_subtitles"
+                route = SettingsRoute,
+                labelRes = R.string.nav_settings,
+                selectedIcon = Icons.Rounded.Settings,
+                unselectedIcon = Icons.Outlined.Settings,
+                testTag = "nav_settings"
             )
         )
     }
@@ -269,6 +301,17 @@ fun LuminaApp(
         }
     }
 
+    LaunchedEffect(externalOpenRequest) {
+        if (externalOpenRequest > 0) {
+            navigateToTab(PlayerRoute)
+            viewModel.consumeExternalOpenRequest(externalOpenRequest)
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalConfiguration provides localizedContext.resources.configuration
+    ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 720.dp
 
@@ -294,6 +337,9 @@ fun LuminaApp(
                                 val selected = when (item.route) {
                                     is LibraryRoute -> currentDest?.hasRoute<LibraryRoute>() == true
                                     is PlayerRoute -> currentDest?.hasRoute<PlayerRoute>() == true
+                                    is FoldersRoute -> currentDest?.hasRoute<FoldersRoute>() == true
+                                    is PlaylistsRoute -> currentDest?.hasRoute<PlaylistsRoute>() == true
+                                    is SettingsRoute -> currentDest?.hasRoute<SettingsRoute>() == true
                                     is StudioRoute -> currentDest?.hasRoute<StudioRoute>() == true
                                     is EqualizerRoute -> currentDest?.hasRoute<EqualizerRoute>() == true
                                     is SubtitlesRoute -> currentDest?.hasRoute<SubtitlesRoute>() == true
@@ -337,6 +383,9 @@ fun LuminaApp(
                             val selected = when (item.route) {
                                 is LibraryRoute -> currentDest?.hasRoute<LibraryRoute>() == true
                                 is PlayerRoute -> currentDest?.hasRoute<PlayerRoute>() == true
+                                is FoldersRoute -> currentDest?.hasRoute<FoldersRoute>() == true
+                                is PlaylistsRoute -> currentDest?.hasRoute<PlaylistsRoute>() == true
+                                is SettingsRoute -> currentDest?.hasRoute<SettingsRoute>() == true
                                 is StudioRoute -> currentDest?.hasRoute<StudioRoute>() == true
                                 is EqualizerRoute -> currentDest?.hasRoute<EqualizerRoute>() == true
                                 is SubtitlesRoute -> currentDest?.hasRoute<SubtitlesRoute>() == true
@@ -374,8 +423,6 @@ fun LuminaApp(
                                 isDarkTheme = isDarkTheme,
                                 hasMediaPermission = hasMediaPermission,
                                 mediaSyncState = mediaSyncUiState,
-                                uhdConfig = uhdConfig,
-                                backgroundPlayEnabled = backgroundPlayEnabled,
                                 onSelectFilter = viewModel::setLibraryFilter,
                                 onSyncDeviceMedia = {
                                     if (hasMediaPermission) {
@@ -407,13 +454,51 @@ fun LuminaApp(
                                     navigateToTab(PlayerRoute)
                                 },
                                 onDeleteItem = viewModel::deleteLibraryItem,
-                                onToggleUhdQuick = viewModel::toggleUhdEnabled,
-                                onToggleBackgroundPlay = { enabled ->
-                                    if (enabled) ensureNotificationPermissionForBackgroundPlay()
-                                    viewModel.toggleBackgroundPlay(enabled)
+                            )
+                        }
+
+                        composable<FoldersRoute> {
+                            FoldersScreen(
+                                items = libraryItems,
+                                onPlayItem = { item, queue ->
+                                    ensureNotificationPermissionForBackgroundPlay()
+                                    viewModel.playLibraryItem(item, queue = queue)
+                                    navigateToTab(PlayerRoute)
+                                }
+                            )
+                        }
+
+                        composable<PlaylistsRoute> {
+                            PlaylistsScreen(
+                                playlists = playlists,
+                                mediaItems = libraryItems,
+                                onCreatePlaylist = viewModel::createPlaylist,
+                                onUpdatePlaylist = viewModel::updatePlaylist,
+                                onDeletePlaylist = viewModel::deletePlaylist,
+                                onPlayItem = { item, queue ->
+                                    ensureNotificationPermissionForBackgroundPlay()
+                                    viewModel.playLibraryItem(item, queue = queue)
+                                    navigateToTab(PlayerRoute)
+                                }
+                            )
+                        }
+
+                        composable<SettingsRoute> {
+                            SettingsScreen(
+                                isDarkTheme = isDarkTheme,
+                                autoPlayEnabled = autoPlayEnabled,
+                                language = appLanguage,
+                                mediaCount = libraryItems.size,
+                                storageBytes = libraryItems.sumOf { it.fileSizeBytes },
+                                hasMediaPermission = hasMediaPermission,
+                                isScanning = mediaSyncUiState.isScanning,
+                                onToggleTheme = viewModel::toggleAppTheme,
+                                onAutoPlayChange = viewModel::setAutoPlay,
+                                onLanguageChange = viewModel::setAppLanguage,
+                                onScanStorage = {
+                                    if (hasMediaPermission) viewModel.syncDeviceMedia()
+                                    else mediaPermissionLauncher.launch(MediaStoreRepository.requestedReadPermissions())
                                 },
-                                onOpenEqualizer = { navigateToTab(EqualizerRoute) },
-                                onOpenSubtitles = { navigateToTab(SubtitlesRoute) },
                                 onOpenStudio = { navigateToTab(StudioRoute) }
                             )
                         }
@@ -422,6 +507,7 @@ fun LuminaApp(
                             PlayerScreen(
                                 player = activeController,
                                 playerState = playerState,
+                                audioQueue = playbackQueue,
                                 uhdConfig = uhdConfig,
                                 subtitleStyle = subtitleStyle,
                                 savedSubtitles = savedSubtitles,
@@ -432,9 +518,19 @@ fun LuminaApp(
                                 onEnterPip = onEnterPip,
                                 onBackToLibrary = {
                                     if (isFullscreen) onToggleFullscreen()
-                                    navigateToTab(LibraryRoute)
+                                    if (!navController.popBackStack()) navigateToTab(LibraryRoute)
                                 },
                                 onTogglePlayPause = { viewModel.playbackManager.togglePlayPause() },
+                                onPlayNext = viewModel.playbackManager::playNext,
+                                onPlayPrevious = viewModel.playbackManager::playPrevious,
+                                onToggleShuffle = viewModel.playbackManager::toggleShuffle,
+                                onCycleRepeatMode = viewModel.playbackManager::cycleRepeatMode,
+                                onPlayQueueItem = { item ->
+                                    viewModel.playLibraryItem(
+                                        item,
+                                        queue = playbackQueue
+                                    )
+                                },
                                 onSeekTo = { viewModel.playbackManager.seekTo(it) },
                                 onSeekBy = { viewModel.playbackManager.seekBy(it) },
                                 onSetSpeed = { viewModel.playbackManager.setPlaybackSpeed(it) },
@@ -446,6 +542,7 @@ fun LuminaApp(
                                     viewModel.toggleBackgroundPlay(enabled)
                                 },
                                 onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
+                                onSelectAudioTrack = viewModel::selectAudioTrack,
                                 onAttachSavedSubtitle = viewModel::attachSubtitleToCurrentMedia,
                                 onUpdateSubtitleOffset = { offset ->
                                     viewModel.updateSubtitleStyle(offsetMs = offset, reloadIfOffsetChanged = true)
@@ -545,6 +642,7 @@ fun LuminaApp(
                             modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
                         )
                     }
+                }
                 }
             }
         }

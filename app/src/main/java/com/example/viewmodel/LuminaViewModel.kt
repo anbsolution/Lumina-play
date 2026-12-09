@@ -16,6 +16,7 @@ import com.example.model.EqPreset
 import com.example.model.EqualizerConfig
 import com.example.model.EqualizerHardwareInfo
 import com.example.model.MediaLibraryItem
+import com.example.model.MediaPlaylist
 import com.example.model.MediaProcessingJobState
 import com.example.model.MediaTrackOption
 import com.example.model.MediaType
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -93,14 +95,24 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
     val isDarkTheme: StateFlow<Boolean> = prefs.darkThemeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val autoPlayEnabled: StateFlow<Boolean> = prefs.autoPlayFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val appLanguage: StateFlow<String> = prefs.languageFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "System default")
+
+    val playlists: StateFlow<List<MediaPlaylist>> = prefs.playlistsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val openSubtitlesApiKey: StateFlow<String> = prefs.openSubtitlesApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val playerState: StateFlow<PlayerUiSnapshot> = playbackManager.playerState
+    val playbackQueue: StateFlow<List<MediaLibraryItem>> = playbackManager.queue
     val eqHardwareInfo: StateFlow<EqualizerHardwareInfo> = playbackManager.eqHardwareInfo
     val studioJobState: StateFlow<MediaProcessingJobState> = mediaToolsEngine.jobState
 
-    private val _libraryFilter = MutableStateFlow(LibraryFilter.ALL)
+    private val _libraryFilter = MutableStateFlow(LibraryFilter.VIDEO)
     val libraryFilter: StateFlow<LibraryFilter> = _libraryFilter.asStateFlow()
 
     private val _subtitleUiState = MutableStateFlow(SubtitleDownloaderUiState())
@@ -109,8 +121,17 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
     private val _mediaSyncUiState = MutableStateFlow(MediaSyncUiState())
     val mediaSyncUiState: StateFlow<MediaSyncUiState> = _mediaSyncUiState.asStateFlow()
 
+    private val _externalOpenRequest = MutableStateFlow(0)
+    val externalOpenRequest: StateFlow<Int> = _externalOpenRequest.asStateFlow()
+
     init {
         playbackManager.connect()
+
+        viewModelScope.launch {
+            autoPlayEnabled.collect { enabled ->
+                playbackManager.setAutoPlayEnabled(enabled)
+            }
+        }
 
         viewModelScope.launch {
             while (isActive) {
@@ -136,6 +157,37 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleAppTheme() {
         viewModelScope.launch {
             prefs.setDarkTheme(!isDarkTheme.value)
+        }
+    }
+
+    fun setAutoPlay(enabled: Boolean) {
+        viewModelScope.launch { prefs.setAutoPlay(enabled) }
+    }
+
+    fun setAppLanguage(language: String) {
+        viewModelScope.launch { prefs.setLanguage(language) }
+    }
+
+    fun createPlaylist(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch {
+            val current = playlists.value
+            prefs.savePlaylists(
+                listOf(MediaPlaylist(id = UUID.randomUUID().toString(), name = cleanName)) + current
+            )
+        }
+    }
+
+    fun deletePlaylist(playlist: MediaPlaylist) {
+        viewModelScope.launch {
+            prefs.savePlaylists(playlists.value.filterNot { it.id == playlist.id })
+        }
+    }
+
+    fun updatePlaylist(playlist: MediaPlaylist) {
+        viewModelScope.launch {
+            prefs.savePlaylists(playlists.value.map { if (it.id == playlist.id) playlist else it })
         }
     }
 
@@ -171,6 +223,18 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
             if (autoPlay) {
                 playLibraryItem(metadata)
             }
+        }
+    }
+
+    fun openExternalMedia(uri: Uri, mediaType: MediaType) {
+        setLibraryFilter(if (mediaType == MediaType.AUDIO) LibraryFilter.AUDIO else LibraryFilter.VIDEO)
+        _externalOpenRequest.value += 1
+        importLocalMedia(uri, mediaType, autoPlay = true)
+    }
+
+    fun consumeExternalOpenRequest(request: Int) {
+        if (_externalOpenRequest.value == request) {
+            _externalOpenRequest.value = 0
         }
     }
 
@@ -227,7 +291,11 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun playLibraryItem(item: MediaLibraryItem, overrideStartMs: Long? = null) {
+    fun playLibraryItem(
+        item: MediaLibraryItem,
+        overrideStartMs: Long? = null,
+        queue: List<MediaLibraryItem>? = null
+    ) {
         viewModelScope.launch {
             prefs.setLastPlayedId(item.id)
             val style = subtitleStyle.value
@@ -236,7 +304,17 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
                     subtitleRepo.getShiftedSubtitleFile(path, style.offsetMs)
                 }
             }
-            playbackManager.playMedia(item, shiftedFile, startPositionMs = overrideStartMs ?: item.lastPositionMs)
+            val resolvedQueue = queue ?: if (item.mediaType == MediaType.AUDIO) {
+                mediaLibrary.value.filter { it.mediaType == MediaType.AUDIO }
+            } else {
+                listOf(item)
+            }
+            playbackManager.playMedia(
+                item,
+                shiftedFile,
+                startPositionMs = overrideStartMs ?: item.lastPositionMs,
+                queue = resolvedQueue
+            )
         }
     }
 
@@ -565,6 +643,10 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
         playbackManager.selectTrack(androidx.media3.common.C.TRACK_TYPE_TEXT, option)
     }
 
+    fun selectAudioTrack(option: MediaTrackOption?) {
+        playbackManager.selectTrack(androidx.media3.common.C.TRACK_TYPE_AUDIO, option)
+    }
+
     private suspend fun extractUriMetadata(uri: Uri, mediaType: MediaType): MediaLibraryItem =
         withContext(Dispatchers.IO) {
             val context = getApplication<Application>()
@@ -594,9 +676,27 @@ class LuminaViewModel(application: Application) : AndroidViewModel(application) 
                     ?: if (mediaType == MediaType.VIDEO) "Local Video" else "Local Audio",
                 uri = uri.toString(),
                 mediaType = mediaType,
-                durationMs = durationMs
+                durationMs = durationMs,
+                fileSizeBytes = resolveFileSize(uri)
             )
         }
+
+    private fun resolveFileSize(uri: Uri): Long {
+        return getApplication<Application>().contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.SIZE),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else 0L
+            } else {
+                0L
+            }
+        } ?: 0L
+    }
 
     private fun resolveDisplayName(uri: Uri): String? {
         return runCatching {

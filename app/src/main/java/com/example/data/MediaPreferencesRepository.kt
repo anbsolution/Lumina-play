@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.EqualizerConfig
 import com.example.model.MediaLibraryItem
+import com.example.model.MediaPlaylist
 import com.example.model.MediaType
 import com.example.model.SubtitleFileItem
 import com.example.model.SubtitleStyleConfig
@@ -36,6 +37,9 @@ class MediaPreferencesRepository(private val context: Context) {
         val DARK_THEME = booleanPreferencesKey("dark_theme_enabled")
         val OPENSUBTITLES_API_KEY = stringPreferencesKey("opensubtitles_api_key")
         val LAST_PLAYED_ID = stringPreferencesKey("last_played_media_id")
+        val PLAYLISTS = stringPreferencesKey("playlists_json")
+        val AUTO_PLAY = booleanPreferencesKey("auto_play_enabled")
+        val LANGUAGE = stringPreferencesKey("app_language")
     }
 
     val mediaLibraryFlow: Flow<List<MediaLibraryItem>> = context.luminaDataStore.data.map { prefs ->
@@ -82,6 +86,20 @@ class MediaPreferencesRepository(private val context: Context) {
 
     val lastPlayedIdFlow: Flow<String?> = context.luminaDataStore.data.map { prefs ->
         prefs[Keys.LAST_PLAYED_ID]
+    }
+
+    val playlistsFlow: Flow<List<MediaPlaylist>> = context.luminaDataStore.data.map { prefs ->
+        prefs[Keys.PLAYLISTS]?.let { raw ->
+            runCatching { json.decodeFromString<List<MediaPlaylist>>(raw) }.getOrDefault(emptyList())
+        } ?: emptyList()
+    }
+
+    val autoPlayFlow: Flow<Boolean> = context.luminaDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_PLAY] ?: false
+    }
+
+    val languageFlow: Flow<String> = context.luminaDataStore.data.map { prefs ->
+        prefs[Keys.LANGUAGE] ?: "System default"
     }
 
     suspend fun saveMediaLibrary(items: List<MediaLibraryItem>) {
@@ -214,6 +232,20 @@ class MediaPreferencesRepository(private val context: Context) {
         context.luminaDataStore.edit { prefs ->
             if (mediaId == null) prefs.remove(Keys.LAST_PLAYED_ID)
             else prefs[Keys.LAST_PLAYED_ID] = mediaId
+        }
+
+        suspend fun savePlaylists(playlists: List<MediaPlaylist>) {
+            context.luminaDataStore.edit { prefs ->
+                prefs[Keys.PLAYLISTS] = json.encodeToString(playlists)
+            }
+        }
+
+        suspend fun setAutoPlay(enabled: Boolean) {
+            context.luminaDataStore.edit { prefs -> prefs[Keys.AUTO_PLAY] = enabled }
+        }
+
+        suspend fun setLanguage(language: String) {
+            context.luminaDataStore.edit { prefs -> prefs[Keys.LANGUAGE] = language }
         }
     }
 }

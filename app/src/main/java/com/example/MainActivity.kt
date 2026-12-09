@@ -1,11 +1,13 @@
 package com.example
 
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -43,6 +45,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        if (savedInstanceState == null) openIncomingMedia(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openIncomingMedia(intent)
     }
 
     override fun onPictureInPictureModeChanged(
@@ -93,5 +102,24 @@ class MainActivity : ComponentActivity() {
             controller.show(WindowInsetsCompat.Type.systemBars())
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+    }
+
+    private fun openIncomingMedia(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        val mimeType = sequenceOf(
+            intent.type,
+            contentResolver.getType(uri),
+            MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(uri.toString()))
+        ).filterNotNull().firstOrNull {
+            it.startsWith("audio/", ignoreCase = true) ||
+                it.startsWith("video/", ignoreCase = true)
+        } ?: return
+        val mediaType = when {
+            mimeType.startsWith("audio/", ignoreCase = true) -> com.example.model.MediaType.AUDIO
+            else -> com.example.model.MediaType.VIDEO
+        }
+        viewModel.openExternalMedia(uri, mediaType)
     }
 }

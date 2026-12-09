@@ -52,6 +52,8 @@ data class PlayerUiSnapshot(
     val durationMs: Long = 0L,
     val bufferedPositionMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
     val activeCueLines: List<String> = emptyList(),
@@ -63,12 +65,22 @@ data class PlayerUiSnapshot(
 @OptIn(UnstableApi::class)
 class PlaybackControllerManager(private val context: Context) {
 
+    private data class PendingPlayback(
+        val item: MediaLibraryItem,
+        val subtitleFile: File?,
+        val startPositionMs: Long,
+        val queue: List<MediaLibraryItem>
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var positionTickerJob: Job? = null
+    private var autoPlayEnabled = false
+    private var pendingPlayback: PendingPlayback? = null
+    private var playbackQueue: List<MediaLibraryItem> = emptyList()
 
     private val _playerState = MutableStateFlow(PlayerUiSnapshot())
     val playerState: StateFlow<PlayerUiSnapshot> = _playerState.asStateFlow()
@@ -78,6 +90,9 @@ class PlaybackControllerManager(private val context: Context) {
 
     private val _activeController = MutableStateFlow<MediaController?>(null)
     val activeController: StateFlow<MediaController?> = _activeController.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<MediaLibraryItem>>(emptyList())
+    val queue: StateFlow<List<MediaLibraryItem>> = _queue.asStateFlow()
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -93,6 +108,21 @@ class PlaybackControllerManager(private val context: Context) {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             syncFromController()
+            if (
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                !autoPlayEnabled &&
+                controller?.repeatMode != Player.REPEAT_MODE_ONE
+            ) {
+                controller?.pause()
+            }
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _playerState.value = _playerState.value.copy(repeatMode = repeatMode)
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _playerState.value = _playerState.value.copy(shuffleEnabled = shuffleModeEnabled)
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -138,7 +168,12 @@ class PlaybackControllerManager(private val context: Context) {
                 updateTracks(mc.currentTracks)
                 refreshEqualizerInfo()
                 startPositionTicker()
+                pendingPlayback?.let { pending ->
+                    pendingPlayback = null
+                    playMedia(pending.item, pending.subtitleFile, pending.startPositionMs, pending.queue)
+                }
             }.onFailure { err ->
+                controllerFuture = null
                 _playerState.value = _playerState.value.copy(
                     isConnected = false,
                     errorMessage = err.localizedMessage
@@ -181,9 +216,12 @@ class PlaybackControllerManager(private val context: Context) {
         val extras = currentItem?.mediaMetadata?.extras
         val typeName = extras?.getString("mediaType")
         val mediaType = if (typeName == MediaType.AUDIO.name) MediaType.AUDIO else MediaType.VIDEO
-        val dur = mc.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _playerState.value.durationMs
+        val previousState = _playerState.value
+        val dur = mc.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+            ?: previousState.durationMs.takeIf { currentItem?.mediaId == previousState.currentMediaId }
+            ?: 0L
 
-        _playerState.value = _playerState.value.copy(
+        _playerState.value = previousState.copy(
             isConnected = true,
             isPlaying = mc.isPlaying,
             isBuffering = mc.playbackState == Player.STATE_BUFFERING,
@@ -195,6 +233,8 @@ class PlaybackControllerManager(private val context: Context) {
             durationMs = dur,
             bufferedPositionMs = mc.bufferedPosition.coerceAtLeast(0L),
             playbackSpeed = mc.playbackParameters.speed,
+            shuffleEnabled = mc.shuffleModeEnabled,
+            repeatMode = mc.repeatMode,
             errorMessage = null
         )
     }
@@ -232,14 +272,30 @@ class PlaybackControllerManager(private val context: Context) {
     fun playMedia(
         item: MediaLibraryItem,
         overrideSubtitleFile: File? = null,
-        startPositionMs: Long = item.lastPositionMs
+        startPositionMs: Long = item.lastPositionMs,
+        queue: List<MediaLibraryItem> = listOf(item)
     ) {
         val mc = controller ?: run {
+            pendingPlayback = PendingPlayback(item, overrideSubtitleFile, startPositionMs, queue)
             connect()
             return
         }
 
-        val mediaItem = buildMediaItem(item, overrideSubtitleFile)
+        val distinctQueue = queue.distinctBy(MediaLibraryItem::id)
+        val normalizedQueue = if (distinctQueue.any { it.id == item.id }) {
+            distinctQueue
+        } else {
+            listOf(item) + distinctQueue
+        }
+        val mediaItems = normalizedQueue.map { queuedItem ->
+            buildMediaItem(
+                queuedItem,
+                if (queuedItem.id == item.id) overrideSubtitleFile else null
+            )
+        }
+        playbackQueue = normalizedQueue
+        _queue.value = normalizedQueue.filter { it.mediaType == MediaType.AUDIO }
+        val startIndex = normalizedQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
         _playerState.value = _playerState.value.copy(
             currentMediaId = item.id,
             currentTitle = item.title,
@@ -249,9 +305,44 @@ class PlaybackControllerManager(private val context: Context) {
             errorMessage = null,
             activeCueLines = emptyList()
         )
-        mc.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
+        mc.setMediaItems(mediaItems, startIndex, startPositionMs.coerceAtLeast(0L))
         mc.prepare()
         mc.playWhenReady = true
+    }
+
+    fun playNext() {
+        val mc = controller ?: return
+        if (mc.hasNextMediaItem()) mc.seekToNextMediaItem()
+        else if (playbackQueue.size > 1) mc.seekTo(0, 0L)
+    }
+
+    fun playPrevious() {
+        val mc = controller ?: return
+        if (mc.currentPosition > 3_000L) {
+            mc.seekTo(0L)
+        } else if (mc.hasPreviousMediaItem()) {
+            mc.seekToPreviousMediaItem()
+        } else if (playbackQueue.size > 1) {
+            mc.seekTo(playbackQueue.lastIndex, 0L)
+        }
+    }
+
+    fun toggleShuffle() {
+        controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    }
+
+    fun cycleRepeatMode() {
+        controller?.let { mc ->
+            mc.repeatMode = when (mc.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+        }
+    }
+
+    fun setAutoPlayEnabled(enabled: Boolean) {
+        autoPlayEnabled = enabled
     }
 
     fun reloadWithSubtitle(item: MediaLibraryItem, subtitleFile: File?) {
@@ -319,8 +410,9 @@ class PlaybackControllerManager(private val context: Context) {
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        controller?.setPlaybackSpeed(speed.coerceIn(0.25f, 3.0f))
-        _playerState.value = _playerState.value.copy(playbackSpeed = speed)
+        val normalizedSpeed = speed.coerceIn(0.25f, 3.0f)
+        controller?.setPlaybackSpeed(normalizedSpeed)
+        _playerState.value = _playerState.value.copy(playbackSpeed = normalizedSpeed)
     }
 
     fun selectTrack(trackType: Int, option: MediaTrackOption?) {

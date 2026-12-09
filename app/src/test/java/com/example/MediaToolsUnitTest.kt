@@ -88,7 +88,9 @@ class MediaToolsUnitTest {
             title = "Original filename",
             lastPositionMs = 0L,
             attachedSubtitlePath = null,
-            addedAtMs = 200L
+            addedAtMs = 200L,
+            folderName = "Movies",
+            fileSizeBytes = 512_000L
         )
 
         val merged = mergeDeviceMedia(
@@ -100,6 +102,8 @@ class MediaToolsUnitTest {
         assertEquals(3, merged.size)
         assertEquals(12_000L, merged.first { it.uri == scannedVideo.uri }.lastPositionMs)
         assertEquals("/subtitle.srt", merged.first { it.uri == scannedVideo.uri }.attachedSubtitlePath)
+        assertEquals("Movies", merged.first { it.uri == scannedVideo.uri }.folderName)
+        assertEquals(512_000L, merged.first { it.uri == scannedVideo.uri }.fileSizeBytes)
         assertTrue(merged.any { it.id == networkStream.id })
         assertTrue(merged.any { it.id == staleDeviceAudio.id })
         assertFalse(merged.any { it.id == staleDeviceVideo.id })

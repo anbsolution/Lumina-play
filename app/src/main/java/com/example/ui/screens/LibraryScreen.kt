@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,35 +23,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,18 +61,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.MediaLibraryItem
 import com.example.model.MediaType
-import com.example.model.UhdEnhanceConfig
 import com.example.ui.components.formatDurationMs
 import com.example.viewmodel.LibraryFilter
 import com.example.viewmodel.MediaSyncUiState
@@ -86,8 +82,6 @@ fun LibraryScreen(
     isDarkTheme: Boolean,
     hasMediaPermission: Boolean,
     mediaSyncState: MediaSyncUiState,
-    uhdConfig: UhdEnhanceConfig,
-    backgroundPlayEnabled: Boolean,
     onSelectFilter: (LibraryFilter) -> Unit,
     onSyncDeviceMedia: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -97,103 +91,63 @@ fun LibraryScreen(
     onLoadSampleMedia: () -> Unit,
     onPlayItem: (MediaLibraryItem) -> Unit,
     onDeleteItem: (MediaLibraryItem) -> Unit,
-    onToggleUhdQuick: (Boolean) -> Unit,
-    onToggleBackgroundPlay: (Boolean) -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onOpenSubtitles: () -> Unit,
-    onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showStreamDialog by remember { mutableStateOf(false) }
+    var pendingRemoval by remember { mutableStateOf<MediaLibraryItem?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val filteredItems = remember(items, filter) {
-        when (filter) {
-            LibraryFilter.ALL -> items
-            LibraryFilter.VIDEO -> items.filter { it.mediaType == MediaType.VIDEO }
-            LibraryFilter.AUDIO -> items.filter { it.mediaType == MediaType.AUDIO }
+        items.filter { item ->
+            when (filter) {
+                LibraryFilter.ALL, LibraryFilter.VIDEO -> item.mediaType == MediaType.VIDEO
+                LibraryFilter.AUDIO -> item.mediaType == MediaType.AUDIO
+            }
         }
     }
+    val searchFilteredItems = remember(filteredItems, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isBlank()) filteredItems else filteredItems.filter { item ->
+            item.title.contains(query, ignoreCase = true) ||
+                item.subtitleOrArtist.contains(query, ignoreCase = true) ||
+                item.folderName.contains(query, ignoreCase = true)
+        }
+    }
+    val recentItems = remember(searchFilteredItems) { searchFilteredItems.take(5) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Hero Banner
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(176.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                        RoundedCornerShape(24.dp)
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_cinema_banner),
-                    contentDescription = "Lumina Play cinema hero banner",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = 0.25f),
-                                    Color.Black.copy(alpha = 0.85f)
-                                )
-                            )
-                        )
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = if (uhdConfig.enabled) "UHD GPU ACTIVE" else "4K HDR ENGINE",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                        if (backgroundPlayEnabled) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = "BG PLAY READY",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.library_header_title),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = Color.White
+                        style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = stringResource(R.string.library_header_subtitle),
+                        text = stringResource(R.string.library_media_count, filteredItems.size),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.78f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onToggleTheme,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("toggle_theme_button")
+                ) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = stringResource(
+                            if (isDarkTheme) R.string.theme_switch_to_light else R.string.theme_switch_to_dark
+                        )
                     )
                 }
             }
@@ -230,22 +184,6 @@ fun LibraryScreen(
                             }
                         )
                     }
-                    IconButton(
-                        onClick = onToggleTheme,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .testTag("toggle_theme_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = stringResource(
-                                if (isDarkTheme) R.string.theme_switch_to_light else R.string.theme_switch_to_dark
-                            ),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
 
                 val scanMessage = when {
@@ -272,6 +210,18 @@ fun LibraryScreen(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
+        }
+
+        item {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth().testTag("library_search"),
+                placeholder = { Text(stringResource(R.string.library_search_hint)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp)
+            )
         }
 
         // Quick Media Import & Stream Actions
@@ -333,170 +283,47 @@ fun LibraryScreen(
             }
         }
 
-        // Quick Engine Strip (UHD Enhance + Background Play + EQ + Subtitles)
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(20.dp)
-                    )
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "UHD Enhance icon",
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.uhd_enhance_title),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = if (uhdConfig.enabled) "${uhdConfig.preset.displayName} GPU shader ON" else "Standard pipeline",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = uhdConfig.enabled,
-                            onCheckedChange = onToggleUhdQuick,
-                            modifier = Modifier.testTag("library_uhd_switch")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Headphones,
-                                contentDescription = "Background play icon",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.background_play_title),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = if (backgroundPlayEnabled) {
-                                        stringResource(R.string.background_play_enabled)
-                                    } else {
-                                        stringResource(R.string.background_play_disabled)
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = backgroundPlayEnabled,
-                            onCheckedChange = onToggleBackgroundPlay,
-                            modifier = Modifier.testTag("library_bg_play_switch")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = onOpenEqualizer,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("quick_equalizer_button"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Equalizer")
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenSubtitles,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("quick_subtitles_button"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Subtitles")
-                        }
-                    }
-
-                    FilledTonalButton(
-                        onClick = onOpenStudio,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("quick_studio_button"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Media Studio: AI UHD Upscaler • Cutter • Video to Audio")
-                    }
-                }
+            TabRow(selectedTabIndex = if (filter == LibraryFilter.AUDIO) 1 else 0) {
+                Tab(
+                    selected = filter != LibraryFilter.AUDIO,
+                    onClick = { onSelectFilter(LibraryFilter.VIDEO) },
+                    text = { Text(stringResource(R.string.library_videos)) },
+                    modifier = Modifier.testTag("library_tab_video")
+                )
+                Tab(
+                    selected = filter == LibraryFilter.AUDIO,
+                    onClick = { onSelectFilter(LibraryFilter.AUDIO) },
+                    text = { Text(stringResource(R.string.library_audio)) },
+                    modifier = Modifier.testTag("library_tab_audio")
+                )
             }
         }
 
-        // Filter Chips
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LibraryFilter.entries.forEach { entry ->
-                    val label = when (entry) {
-                        LibraryFilter.ALL -> stringResource(R.string.filter_all)
-                        LibraryFilter.VIDEO -> stringResource(R.string.filter_video)
-                        LibraryFilter.AUDIO -> stringResource(R.string.filter_audio)
-                    }
-                    FilterChip(
-                        selected = filter == entry,
-                        onClick = { onSelectFilter(entry) },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("filter_chip_${entry.name.lowercase()}")
-                    )
-                }
+        if (searchFilteredItems.isNotEmpty() && searchQuery.isBlank()) {
+            item {
+                Text(stringResource(R.string.library_recent), style = MaterialTheme.typography.titleLarge)
+            }
+            items(recentItems, key = { "recent:${it.id}" }) { item ->
+                MediaLibraryCard(
+                    item = item,
+                    isActive = item.id == activeMediaId,
+                    isPlaying = item.id == activeMediaId && isPlaying,
+                    onClick = { onPlayItem(item) },
+                    onDelete = { pendingRemoval = item }
+                )
+            }
+            item {
+                Text(
+                    if (filter == LibraryFilter.AUDIO) stringResource(R.string.library_audio)
+                    else stringResource(R.string.library_videos),
+                    style = MaterialTheme.typography.titleLarge
+                )
             }
         }
 
         // Empty State or Media List
-        if (filteredItems.isEmpty()) {
+        if (searchFilteredItems.isEmpty()) {
             item {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -517,38 +344,44 @@ fun LibraryScreen(
                             modifier = Modifier.size(52.dp)
                         )
                         Text(
-                            text = stringResource(R.string.empty_library_title),
+                            text = stringResource(
+                                if (items.isEmpty()) R.string.empty_library_title else R.string.empty_library_search_title
+                            ),
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = stringResource(R.string.empty_library_body),
+                            text = stringResource(
+                                if (items.isEmpty()) R.string.empty_library_body else R.string.empty_library_search_body
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(4.dp))
-                        Button(
-                            onClick = onLoadSampleMedia,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.secondary,
-                                contentColor = MaterialTheme.colorScheme.onSecondary
-                            ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("load_samples_button")
-                        ) {
-                            Text(stringResource(R.string.action_load_samples))
+                        if (items.isEmpty()) {
+                            Button(
+                                onClick = onLoadSampleMedia,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.secondary,
+                                    contentColor = MaterialTheme.colorScheme.onSecondary
+                                ),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("load_samples_button")
+                            ) {
+                                Text(stringResource(R.string.action_load_samples))
+                            }
                         }
                     }
                 }
             }
         } else {
-            items(filteredItems, key = { it.id }) { item ->
+            items(searchFilteredItems, key = { it.id }) { item ->
                 MediaLibraryCard(
                     item = item,
                     isActive = item.id == activeMediaId,
                     isPlaying = item.id == activeMediaId && isPlaying,
                     onClick = { onPlayItem(item) },
-                    onDelete = { onDeleteItem(item) }
+                    onDelete = { pendingRemoval = item }
                 )
             }
         }
@@ -563,6 +396,29 @@ fun LibraryScreen(
             }
         )
     }
+
+    pendingRemoval?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoval = null },
+            title = { Text(stringResource(R.string.remove_media_title)) },
+            text = { Text(stringResource(R.string.remove_media_message, item.title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRemoval = null
+                        onDeleteItem(item)
+                    }
+                ) {
+                    Text(stringResource(R.string.remove_media_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoval = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -573,6 +429,7 @@ private fun MediaLibraryCard(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var showOptions by remember { mutableStateOf(false) }
     val borderColor = if (isActive) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -589,7 +446,7 @@ private fun MediaLibraryCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
+            .border(1.dp, borderColor.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("media_card_${item.id}")
     ) {
@@ -597,14 +454,14 @@ private fun MediaLibraryCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(
                             if (item.mediaType == MediaType.VIDEO) {
                                 MaterialTheme.colorScheme.secondaryContainer
@@ -694,15 +551,35 @@ private fun MediaLibraryCard(
                     )
                 }
 
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Remove ${item.title}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Box {
+                    IconButton(
+                        onClick = { showOptions = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.media_options),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showOptions,
+                        onDismissRequest = { showOptions = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.remove_media_action)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showOptions = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
 

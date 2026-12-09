@@ -1,0 +1,12 @@
+{
+  "background_color": "#ffffff",
+  "dir": "ltr",
+  "display": "standalone",
+  "name": "Lumina play",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "Lumina",
+  "start_url": "/",
+  "theme_color": "#ffffff",
+  "description": "Video and audio player"
+}

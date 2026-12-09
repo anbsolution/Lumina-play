@@ -838,6 +838,7 @@ fun PlayerScreen(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun AudioPlayerDeck(
     playerState: PlayerUiSnapshot,
     audioQueue: List<MediaLibraryItem>,

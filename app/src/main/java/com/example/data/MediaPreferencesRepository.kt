@@ -233,19 +233,19 @@ class MediaPreferencesRepository(private val context: Context) {
             if (mediaId == null) prefs.remove(Keys.LAST_PLAYED_ID)
             else prefs[Keys.LAST_PLAYED_ID] = mediaId
         }
+    }
 
-        suspend fun savePlaylists(playlists: List<MediaPlaylist>) {
-            context.luminaDataStore.edit { prefs ->
-                prefs[Keys.PLAYLISTS] = json.encodeToString(playlists)
-            }
+    suspend fun savePlaylists(playlists: List<MediaPlaylist>) {
+        context.luminaDataStore.edit { prefs ->
+            prefs[Keys.PLAYLISTS] = json.encodeToString(playlists)
         }
+    }
 
-        suspend fun setAutoPlay(enabled: Boolean) {
-            context.luminaDataStore.edit { prefs -> prefs[Keys.AUTO_PLAY] = enabled }
-        }
+    suspend fun setAutoPlay(enabled: Boolean) {
+        context.luminaDataStore.edit { prefs -> prefs[Keys.AUTO_PLAY] = enabled }
+    }
 
-        suspend fun setLanguage(language: String) {
-            context.luminaDataStore.edit { prefs -> prefs[Keys.LANGUAGE] = language }
-        }
+    suspend fun setLanguage(language: String) {
+        context.luminaDataStore.edit { prefs -> prefs[Keys.LANGUAGE] = language }
     }
 }
